@@ -43,7 +43,6 @@ PASTED_API_SUFFIXES = (
 )
 # Ollama's hosted service: the only place a missing key is refused as a key.
 CLOUD_HOSTS = ("ollama.com",)
-OLLAMA_IMAGE_MIME_TYPES = frozenset({"image/jpeg", "image/jpg", "image/png", "image/webp"})
 STRUCTURED_OUTPUT_TOOL = "flow_steward_structured_output"
 SAFE_ERROR_CODES = frozenset(
     {
@@ -356,7 +355,7 @@ def _ollama_image(block: dict[str, Any]) -> str:
     encoded = block.get("base64")
     if (
         not isinstance(mime_type, str)
-        or mime_type not in OLLAMA_IMAGE_MIME_TYPES
+        or not mime_type.startswith("image/")
         or not isinstance(encoded, str)
         or not encoded
     ):

@@ -37,6 +37,7 @@ PNG_BYTES = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/a0Y7V8AAAAASUVORK5CYII="
 )
 WEBP_BYTES = "UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA="
+BMP_BYTES = "Qk06AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAD/AA=="
 
 
 def _chat(runtime, structured: bool = False, **payload):
@@ -69,7 +70,14 @@ def test_a_plain_chat_returns_the_canonical_result(runtime, ollama) -> None:
     }
 
 
-def test_chat_sends_file_bytes_in_ollama_images(runtime, ollama) -> None:
+@pytest.mark.parametrize(
+    ("filename", "mime_type", "image_data"),
+    [("second.webp", "image/webp", WEBP_BYTES), ("second.bmp", "image/bmp", BMP_BYTES)],
+    ids=["webp", "bmp"],
+)
+def test_chat_sends_file_bytes_in_ollama_images(
+    runtime, ollama, filename, mime_type, image_data
+) -> None:
     ollama.chat_replies = [chat_reply({"content": "Two images received."})]
 
     result = _chat(
@@ -90,9 +98,9 @@ def test_chat_sends_file_bytes_in_ollama_images(runtime, ollama) -> None:
                     "Use one sentence.",
                     {
                         "type": "file",
-                        "filename": "second.webp",
-                        "mime_type": "image/webp",
-                        "base64": WEBP_BYTES,
+                        "filename": filename,
+                        "mime_type": mime_type,
+                        "base64": image_data,
                     },
                 ],
             },
@@ -109,7 +117,7 @@ def test_chat_sends_file_bytes_in_ollama_images(runtime, ollama) -> None:
             {
                 "role": "user",
                 "content": "Compare these images.\nUse one sentence.",
-                "images": [PNG_BYTES, WEBP_BYTES],
+                "images": [PNG_BYTES, image_data],
             },
         ],
         "stream": False,

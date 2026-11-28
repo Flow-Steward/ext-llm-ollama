@@ -4,7 +4,7 @@
 
 ### Added
 
-- Send JPEG, PNG and WebP workflow attachments to vision-capable Ollama
+- Send image workflow attachments to vision-capable Ollama
   models in regular and structured chat. Readable text files use Flow Steward's
   bounded UTF-8 text handling. This requires Flow Steward extension host 1.11.0.
 

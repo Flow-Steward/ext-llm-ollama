@@ -117,9 +117,10 @@ reason. A verification lasts 30 days.
 
 ## Agent file inputs
 
-Choose a vision-capable Ollama model to use JPEG, PNG or WebP workflow files
-in chat and structured responses. The extension sends the original image
-bytes in the message's `images` array alongside the prompt text. Flow Steward
+Choose a vision-capable Ollama model to use image files in chat and structured
+responses. The extension sends the original bytes of `image/*` workflow files
+in the message's `images` array alongside the prompt text. Ollama and the selected
+model determine which image formats they can decode and process. Flow Steward
 supplies readable documents through its bounded UTF-8 text handling. Other
 native file types, such as PDF, fail with `file_input_unsupported` before Ollama
 is called. [Ollama vision API](https://docs.ollama.com/capabilities/vision)
