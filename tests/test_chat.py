@@ -33,6 +33,10 @@ SCHEMA = {
     "required": ["status", "const"],
     "additionalProperties": False,
 }
+PNG_BYTES = (
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/a0Y7V8AAAAASUVORK5CYII="
+)
+WEBP_BYTES = "UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA="
 
 
 def _chat(runtime, structured: bool = False, **payload):
@@ -63,6 +67,84 @@ def test_a_plain_chat_returns_the_canonical_result(runtime, ollama) -> None:
         "stream": False,
         "options": {"temperature": 0, "num_predict": 64},
     }
+
+
+def test_chat_sends_file_bytes_in_ollama_images(runtime, ollama) -> None:
+    ollama.chat_replies = [chat_reply({"content": "Two images received."})]
+
+    result = _chat(
+        runtime,
+        model_id="private-registry.example/vision:latest",
+        messages=[
+            {"role": "system", "content": "Be concise."},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "Compare these images.\n"},
+                    {
+                        "type": "file",
+                        "filename": "first.png",
+                        "mime_type": "image/png",
+                        "base64": PNG_BYTES,
+                    },
+                    "Use one sentence.",
+                    {
+                        "type": "file",
+                        "filename": "second.webp",
+                        "mime_type": "image/webp",
+                        "base64": WEBP_BYTES,
+                    },
+                ],
+            },
+        ],
+    )
+
+    assert result["message"]["content"] == "Two images received."
+    (call,) = ollama.calls
+    assert (call["method"], call["url"]) == ("POST", "https://ollama.com/api/chat")
+    assert call["body"] == {
+        "model": "private-registry.example/vision:latest",
+        "messages": [
+            {"role": "system", "content": "Be concise."},
+            {
+                "role": "user",
+                "content": "Compare these images.\nUse one sentence.",
+                "images": [PNG_BYTES, WEBP_BYTES],
+            },
+        ],
+        "stream": False,
+    }
+
+
+def test_structured_chat_sends_file_bytes_in_ollama_images(runtime, ollama) -> None:
+    ollama.chat_replies = [chat_reply({"content": '{"status": "ok", "const": 7}'})]
+
+    result = _chat(
+        runtime,
+        structured=True,
+        schema=SCHEMA,
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "file",
+                        "filename": "only-image.png",
+                        "mime_type": "image/png",
+                        "base64": PNG_BYTES,
+                    },
+                ],
+            },
+        ],
+    )
+
+    assert result["structured_output"] == {"status": "ok", "const": 7}
+    (call,) = ollama.calls
+    assert (call["method"], call["url"]) == ("POST", "https://ollama.com/api/chat")
+    sent = call["body"]
+    assert sent["messages"][0] == {"role": "user", "content": "", "images": [PNG_BYTES]}
+    assert set(sent["messages"][1]) == {"role", "content"}
+    assert sent["format"] == sent["tools"][0]["function"]["parameters"]
 
 
 def test_tool_calls_and_results_translate_both_ways(runtime, ollama) -> None:

@@ -84,12 +84,10 @@ def test_version_is_semver() -> None:
     assert re.fullmatch(r"\d+\.\d+\.\d+", MANIFEST["version"])
 
 
-def test_it_requires_a_host_that_reads_setting_help() -> None:
-    # Extension host contract 1.1.0 runs an llm_provider as a subprocess and
-    # accepts optional_connection_config; 1.2.0 adds connection_config_defaults;
-    # 1.3.0 adds connection_config_help and provider_secret_help. An older host
-    # marks the bundle incompatible ("below required minimum").
-    assert MANIFEST["runtime"]["compatibility"]["platform_min"] == "1.3.0"
+def test_file_content_opt_in_requires_a_host_that_understands_it() -> None:
+    assert CONTRACT["file_content_blocks"] is True
+    assert CONTRACT["text_file_fallback"] is True
+    assert MANIFEST["runtime"]["compatibility"]["platform_min"] == "1.11.0"
 
 
 def test_help_text_names_only_declared_settings_and_fits_the_host_limit() -> None:

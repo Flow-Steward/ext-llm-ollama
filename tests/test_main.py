@@ -136,6 +136,50 @@ def test_chat_actions_route_to_chat(main, recorded, action_id, structured) -> No
     assert was_structured is structured
 
 
+@pytest.mark.parametrize("action_id", ["llm.chat", "llm.chat_structured"])
+@pytest.mark.parametrize(
+    ("mime_type", "encoded"),
+    [("application/pdf", "JVBERi0xLjcK"), ("image/png", "https://example.org/private.png")],
+    ids=["pdf", "url"],
+)
+def test_an_unsupported_chat_file_returns_a_safe_error_before_the_request(
+    main, ollama, action_id, mime_type, encoded
+) -> None:
+    ollama.chat_replies = [chat_reply({"content": '{"status": "ok"}'})]
+
+    response, code = main.handle(
+        _action(
+            action_id,
+            {
+                "model_id": "vision:custom",
+                "schema": {"type": "object", "properties": {"status": {"type": "string"}}},
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": "Read this file."},
+                            {
+                                "type": "file",
+                                "filename": "private-upload",
+                                "mime_type": mime_type,
+                                "base64": encoded,
+                            },
+                        ],
+                    },
+                ],
+            },
+        )
+    )
+
+    assert code == 2
+    _assert_structured_error(response, "file_input_unsupported")
+    assert response["definitely_no_external_effect"] is True
+    assert response["retryable"] is False
+    assert "private-upload" not in json.dumps(response)
+    assert encoded not in json.dumps(response)
+    assert ollama.calls == []
+
+
 @pytest.mark.parametrize(
     "payload",
     [

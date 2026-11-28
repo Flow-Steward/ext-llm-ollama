@@ -10,10 +10,8 @@ Use it when you want agents backed by Ollama cloud models or by models running o
 - Kind: `tool_provider` with the `llm_provider` contract (`llm_provider_extension_v1`)
 - Runs as an ordinary Flow Steward extension subprocess. There is no separate
   service to deploy, no runtime URL and no runtime token.
-- Needs Flow Steward's extension host contract 1.3.0 or newer
-  (`runtime.compatibility.platform_min: 1.3.0`); an older host marks the bundle
-  incompatible. 1.2.0 reads `connection_config_defaults`; 1.3.0 shows the help
-  text under each setting (`connection_config_help`, `provider_secret_help`).
+- Needs Flow Steward's extension host 1.11.0 or newer
+  (`runtime.compatibility.platform_min: 1.11.0`) for agent file inputs.
 - Declares its default Base URL (`connection_config_defaults.upstream_base_url:
   https://ollama.com`), so Flow Steward treats an empty Base URL and
   `https://ollama.com` as the same setting: saving either keeps verified models.
@@ -116,6 +114,15 @@ runs a fixed probe: a plain chat, a forced tool call, a tool-result replay, and
 two structured-output answers checked against a JSON Schema with exact
 (`const`) values. A model that fails any step stays disabled and shows the
 reason. A verification lasts 30 days.
+
+## Agent file inputs
+
+Choose a vision-capable Ollama model to use JPEG, PNG or WebP workflow files
+in chat and structured responses. The extension sends the original image
+bytes in the message's `images` array alongside the prompt text. Flow Steward
+supplies readable documents through its bounded UTF-8 text handling. Other
+native file types, such as PDF, fail with `file_input_unsupported` before Ollama
+is called. [Ollama vision API](https://docs.ollama.com/capabilities/vision)
 
 ## Ollama limits this extension works around
 
@@ -237,9 +244,9 @@ at 5 MiB.
 Every failure leaves the extension as one of these categories, never as
 upstream text: `authentication_error`, `billing_quota_exceeded`,
 `model_unavailable`, `rate_limited`, `timeout`, `capability_mismatch`,
-`invalid_response`, `upstream_error`. Model discovery can be retried safely. A
-failed chat is not retried automatically, because it may already have run
-upstream.
+`file_input_unsupported`, `invalid_response`, `upstream_error`. Model discovery
+can be retried safely. A failed chat is not retried automatically, because it
+may already have run upstream.
 
 ## Files
 

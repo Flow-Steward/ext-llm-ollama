@@ -9,6 +9,7 @@ network policy allows it.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import http.client
 import ipaddress
@@ -42,12 +43,14 @@ PASTED_API_SUFFIXES = (
 )
 # Ollama's hosted service: the only place a missing key is refused as a key.
 CLOUD_HOSTS = ("ollama.com",)
+OLLAMA_IMAGE_MIME_TYPES = frozenset({"image/jpeg", "image/jpg", "image/png", "image/webp"})
 STRUCTURED_OUTPUT_TOOL = "flow_steward_structured_output"
 SAFE_ERROR_CODES = frozenset(
     {
         "authentication_error",
         "billing_quota_exceeded",
         "capability_mismatch",
+        "file_input_unsupported",
         "invalid_host_envelope",
         "invalid_response",
         "model_unavailable",
@@ -250,6 +253,7 @@ def _failure_response(code: str, *, request_semantics: str) -> dict[str, Any]:
     definite_refusal = safe_code in {
         "authentication_error",
         "billing_quota_exceeded",
+        "file_input_unsupported",
         "model_unavailable",
         "rate_limited",
     }
@@ -347,19 +351,55 @@ def _tags_fingerprint(tags: list[Any]) -> str:
     return hashlib.sha256(raw).hexdigest()[:32]
 
 
-def _json_content(value: Any) -> Any:
-    return value if isinstance(value, str) else json.dumps(value, separators=(",", ":"))
+def _ollama_image(block: dict[str, Any]) -> str:
+    mime_type = block.get("mime_type")
+    encoded = block.get("base64")
+    if (
+        not isinstance(mime_type, str)
+        or mime_type not in OLLAMA_IMAGE_MIME_TYPES
+        or not isinstance(encoded, str)
+        or not encoded
+    ):
+        raise RuntimeError("file_input_unsupported")
+    try:
+        base64.b64decode(encoded, validate=True)
+    except ValueError as exc:
+        raise RuntimeError("file_input_unsupported") from exc
+    return encoded
+
+
+def _ollama_content(value: Any) -> dict[str, Any]:
+    if not isinstance(value, list) or not any(
+        isinstance(block, dict) and block.get("type") == "file" for block in value
+    ):
+        content = value if isinstance(value, str) else json.dumps(value, separators=(",", ":"))
+        return {"content": content}
+
+    text: list[str] = []
+    images: list[str] = []
+    for block in value:
+        if isinstance(block, str):
+            text.append(block)
+        elif not isinstance(block, dict):
+            raise RuntimeError("file_input_unsupported")
+        elif block.get("type") == "file":
+            images.append(_ollama_image(block))
+        elif block.get("type") == "text" and isinstance(block.get("text"), str):
+            text.append(block["text"])
+        else:
+            raise RuntimeError("file_input_unsupported")
+    return {"content": "".join(text), "images": images}
 
 
 def _ollama_messages(messages: Any) -> list[dict[str, Any]]:
-    """Translate canonical tool calls/results to Ollama's /api/chat message shape."""
+    """Translate canonical files and tool calls/results to Ollama's /api/chat shape."""
     call_names: dict[str, str] = {}
     result: list[dict[str, Any]] = []
     for raw in messages if isinstance(messages, list) else []:
         if not isinstance(raw, dict):
             continue
         role = str(raw.get("role") or "user")
-        item: dict[str, Any] = {"role": role, "content": _json_content(raw.get("content", ""))}
+        item: dict[str, Any] = {"role": role, **_ollama_content(raw.get("content", ""))}
         if raw.get("name"):
             item["name"] = str(raw["name"])
         continuation = raw.get("continuation")
@@ -636,12 +676,12 @@ def _structured_result(message: dict[str, Any]) -> Any:
 
 def chat(request: dict[str, Any], *, structured: bool = False) -> dict[str, Any]:
     payload = dict(request.get("input") or {})
-    base_url, headers, allow_private = _connection(request)
     body: dict[str, Any] = {
         "model": payload.get("model_id"),
         "messages": _ollama_messages(payload.get("messages")),
         "stream": False,
     }
+    base_url, headers, allow_private = _connection(request)
     # Ollama has no tool_choice parameter: "none" withholds the tools and
     # "required" is enforced on the response.
     tool_choice = str(payload.get("tool_choice") or "auto").strip().lower()
