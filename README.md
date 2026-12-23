@@ -153,6 +153,14 @@ reason. A verification lasts 30 days.
   when you entered a key or the server is ollama.com; otherwise it is reported
   as a failed request (`upstream_error`), for example a cloud model (`…-cloud`)
   on a local Ollama that is not signed in.
+- **A prompt longer than the model's context window is refused, not cut.** A
+  self-hosted Ollama loads a model with a 4096-token context by default and
+  silently drops what does not fit. Since 1.2.6 chat requests to a self-hosted
+  server send `truncate: false`, so Ollama refuses an oversized request and the
+  step fails with a message naming the prompt and context sizes. Raise the context
+  on the Ollama server (`OLLAMA_CONTEXT_LENGTH`, or `num_ctx` in the model's
+  Modelfile) or shorten the input. Structured answers add the JSON Schema to the
+  prompt, so they need more room than a plain chat.
 - **A model that is not loaded yet can miss the first verification.** A local
   Ollama loads a model on first use, which can take longer than Flow Steward's
   verification allows (`timeout`). Load it once (for example

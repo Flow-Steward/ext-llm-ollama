@@ -218,6 +218,48 @@ def test_http_status_maps_to_one_safe_category(
     assert str(caught.value) == category
 
 
+_OVERFLOW = (
+    b'{"error":"{\\"error\\":{\\"code\\":400,\\"message\\":\\"request (7238 tokens) exceeds the '
+    b'available context size (4096 tokens), try increasing it\\",\\"type\\":'
+    b'\\"exceed_context_size_error\\",\\"n_prompt_tokens\\":7238,\\"n_ctx\\":4096}}"}'
+)
+
+
+def test_a_context_size_refusal_is_not_a_generic_upstream_error(
+    monkeypatch, runtime, public_target
+) -> None:
+    monkeypatch.setattr(
+        runtime.http.client,
+        "HTTPSConnection",
+        _connection_class(response=_Response(400, _OVERFLOW)),
+    )
+
+    with pytest.raises(RuntimeError) as caught:
+        runtime._request_json("https://ollama.example", method="POST", headers={}, body={})
+
+    assert str(caught.value) == "context_length_exceeded:7238:4096"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"error":"model requires more system memory"}',
+        b"not json",
+        b'{"error":{"type":"exceed_context_size_error","n_prompt_tokens":10,"n_ctx":4096}}',
+        b'{"error":{"type":"exceed_context_size_error","n_prompt_tokens":"x","n_ctx":4096}}',
+    ],
+)
+def test_any_other_400_stays_an_upstream_error(monkeypatch, runtime, public_target, body) -> None:
+    monkeypatch.setattr(
+        runtime.http.client, "HTTPSConnection", _connection_class(response=_Response(400, body))
+    )
+
+    with pytest.raises(RuntimeError) as caught:
+        runtime._request_json("https://ollama.example", method="POST", headers={}, body={})
+
+    assert str(caught.value) == "upstream_error"
+
+
 @pytest.mark.parametrize("status", [401, 403])
 def test_a_refusal_without_a_key_is_not_called_a_rejected_key(
     monkeypatch, runtime, public_target, status
