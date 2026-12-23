@@ -12,7 +12,11 @@
   the request with a 400 that names the prompt and context sizes, and the extension
   reports it as a failed, non-retryable request whose message states both sizes and how
   to raise the context length (`OLLAMA_CONTEXT_LENGTH`, or `num_ctx` in the model's
-  Modelfile). Requests to ollama.com are unchanged. Whether an older Ollama honours
+  Modelfile). A prompt of exactly the context size is refused as well. The failure also
+  carries both counts as `context_overflow`, which a Flow Steward release that carries the matching
+  fix shows in the step error; an older host reports the generic `upstream_error` and may
+  retry.
+  Requests to ollama.com are unchanged. Whether an older Ollama honours
   `truncate` on `/api/chat` is not verified; one that ignores it behaves as before.
 
 ## 1.2.5

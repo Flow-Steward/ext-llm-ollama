@@ -234,13 +234,17 @@ def _context_overflow(raw: bytes) -> tuple[int, int] | None:
         error = detail.get("error") if isinstance(detail, dict) else None
         if not isinstance(error, dict) or error.get("type") != "exceed_context_size_error":
             return None
-        prompt_tokens, context_tokens = error.get("n_prompt_tokens"), error.get("n_ctx")
+        prompt_tokens = error.get("n_prompt_tokens")
+        context_tokens = error.get("n_ctx")
     except (ValueError, UnicodeDecodeError):
         return None
-    counts = (prompt_tokens, context_tokens)
-    if not all(isinstance(count, int) and not isinstance(count, bool) for count in counts):
+    if not isinstance(prompt_tokens, int) or isinstance(prompt_tokens, bool):
         return None
-    if not 0 < context_tokens < prompt_tokens < 10**9:
+    if not isinstance(context_tokens, int) or isinstance(context_tokens, bool):
+        return None
+    # The engine also refuses a prompt of exactly the context size (it needs room to
+    # answer), so equality is an overflow too.
+    if not 0 < context_tokens <= prompt_tokens < 10**9:
         return None
     return prompt_tokens, context_tokens
 
@@ -306,9 +310,12 @@ def _context_overflow_response(code: str) -> dict[str, Any]:
     ``upstream_error`` and ``provider_error_code`` names the cause. Retrying the same
     prompt cannot succeed, so the failure is not retryable.
     """
+    overflow: dict[str, int] = {}
     try:
         prompt_tokens, context_tokens = (int(part) for part in code.split(":")[1:3])
         counts = f"The prompt is {prompt_tokens} tokens; the model's context is {context_tokens}. "
+        # Both counts as numbers, for a host that surfaces them.
+        overflow = {"prompt_tokens": prompt_tokens, "context_tokens": context_tokens}
     except ValueError:
         counts = ""
     message = (
@@ -326,6 +333,7 @@ def _context_overflow_response(code: str) -> dict[str, Any]:
         "definitely_no_external_effect": True,
         "external_effect_status": "failed",
         "provider_error_code": "context_length_exceeded",
+        **({"context_overflow": overflow} if overflow else {}),
     }
 
 

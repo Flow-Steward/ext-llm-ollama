@@ -189,6 +189,7 @@ def test_a_context_overflow_is_named_and_not_retried(main, runtime) -> None:
     assert "4096" in response["error"]
     assert "OLLAMA_CONTEXT_LENGTH" in response["error"]
     assert response["errors"][0]["code"] == "context_length_exceeded"
+    assert response["context_overflow"] == {"prompt_tokens": 7238, "context_tokens": 4096}
 
 
 def test_discovery_failures_are_retryable_but_chat_failures_are_not(main, runtime) -> None:
