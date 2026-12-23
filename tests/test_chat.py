@@ -182,6 +182,36 @@ def test_an_incomplete_answer_is_invalid(runtime, ollama, reply) -> None:
         _chat(runtime)
 
 
+@pytest.mark.parametrize("structured", [False, True])
+def test_a_self_hosted_ollama_is_asked_not_to_truncate_the_prompt(
+    runtime, ollama, structured
+) -> None:
+    """Ollama silently drops what exceeds its context window unless told not to."""
+    ollama.chat_replies = [
+        chat_reply({"content": json.dumps({"status": "ok", "const": 1})})
+        if structured
+        else chat_reply({"content": "ok"})
+    ]
+    request = {
+        "connection": connection(base_url="https://ollama.example"),
+        "input": {"model_id": "qwen2.5:7b", "messages": [], "schema": SCHEMA},
+    }
+
+    runtime.chat(request, structured=structured)
+
+    (call,) = ollama.calls
+    assert call["body"]["truncate"] is False
+
+
+def test_ollama_com_is_not_sent_the_truncate_flag(runtime, ollama) -> None:
+    ollama.chat_replies = [chat_reply({"content": "ok"})]
+
+    _chat(runtime)
+
+    (call,) = ollama.calls
+    assert "truncate" not in call["body"]
+
+
 @pytest.mark.parametrize(
     "error",
     ["authentication_error", "billing_quota_exceeded", "rate_limited", "timeout"],

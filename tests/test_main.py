@@ -176,6 +176,22 @@ def test_handler_failures_leave_as_one_safe_category(monkeypatch, main, raised, 
     assert "key-1" not in json.dumps(response)
 
 
+def test_a_context_overflow_is_named_and_not_retried(main, runtime) -> None:
+    response = runtime._failure_response(
+        "context_length_exceeded:7238:4096", request_semantics="mutation"
+    )
+
+    assert response["ok"] is False
+    assert response["error_code"] == "upstream_error"  # the host's vocabulary has no better one
+    assert response["provider_error_code"] == "context_length_exceeded"
+    assert response["retryable"] is False
+    assert "7238 tokens" in response["error"]
+    assert "4096" in response["error"]
+    assert "OLLAMA_CONTEXT_LENGTH" in response["error"]
+    assert response["errors"][0]["code"] == "context_length_exceeded"
+    assert response["context_overflow"] == {"prompt_tokens": 7238, "context_tokens": 4096}
+
+
 def test_discovery_failures_are_retryable_but_chat_failures_are_not(main, runtime) -> None:
     read = runtime._failure_response("upstream_error", request_semantics="safe_read")
     write = runtime._failure_response("upstream_error", request_semantics="mutation")

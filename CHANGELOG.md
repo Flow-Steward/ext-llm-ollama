@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.2.6
+
+### Fixed
+
+- A prompt that does not fit the model's context window is no longer cut off silently.
+  A self-hosted Ollama drops the part of the prompt that does not fit (4096 tokens by
+  default) and still answers, so an agent could finish without ever seeing its main
+  instruction, most often when a structured answer adds the JSON Schema to the prompt.
+  Chat requests to a self-hosted server now send `truncate: false`; Ollama then refuses
+  the request with a 400 that names the prompt and context sizes, and the extension
+  reports it as a failed, non-retryable request whose message states both sizes and how
+  to raise the context length (`OLLAMA_CONTEXT_LENGTH`, or `num_ctx` in the model's
+  Modelfile). A prompt of exactly the context size is refused as well. The failure also
+  carries both counts as `context_overflow`, which a Flow Steward release that carries the matching
+  fix shows in the step error; an older host reports the generic `upstream_error` and may
+  retry.
+  Requests to ollama.com are unchanged. Whether an older Ollama honours
+  `truncate` on `/api/chat` is not verified; one that ignores it behaves as before.
+
 ## 1.2.5
 
 ### Fixed

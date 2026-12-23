@@ -179,6 +179,9 @@ def _request_json(
         response = connection.getresponse()
         raw = _read_bounded(response)
         if response.status < 200 or response.status >= 300:
+            overflow = _context_overflow(raw) if response.status == 400 else None
+            if overflow:
+                raise RuntimeError("context_length_exceeded:{}:{}".format(*overflow))
             raise http.client.HTTPException(str(response.status))
         value = json.loads(raw.decode())
     except http.client.HTTPException as exc:
@@ -216,6 +219,36 @@ def _request_json(
     return value
 
 
+def _context_overflow(raw: bytes) -> tuple[int, int] | None:
+    """The ``(prompt tokens, context tokens)`` of Ollama's context-size refusal.
+
+    With ``truncate: false`` Ollama answers 400 ``exceed_context_size_error`` instead of
+    silently dropping what does not fit. Only the two token counts are read, so none of
+    the prompt can reach an error message.
+    """
+    try:
+        detail = json.loads(raw.decode())
+        if isinstance(detail, dict) and isinstance(detail.get("error"), str):
+            # Ollama relays the model server's JSON answer as the text of ``error``.
+            detail = json.loads(detail["error"])
+        error = detail.get("error") if isinstance(detail, dict) else None
+        if not isinstance(error, dict) or error.get("type") != "exceed_context_size_error":
+            return None
+        prompt_tokens = error.get("n_prompt_tokens")
+        context_tokens = error.get("n_ctx")
+    except (ValueError, UnicodeDecodeError):
+        return None
+    if not isinstance(prompt_tokens, int) or isinstance(prompt_tokens, bool):
+        return None
+    if not isinstance(context_tokens, int) or isinstance(context_tokens, bool):
+        return None
+    # The engine also refuses a prompt of exactly the context size (it needs room to
+    # answer), so equality is an overflow too.
+    if not 0 < context_tokens <= prompt_tokens < 10**9:
+        return None
+    return prompt_tokens, context_tokens
+
+
 def _is_cloud_host(hostname: str) -> bool:
     host = str(hostname or "").rstrip(".").lower()
     return any(host == cloud or host.endswith(f".{cloud}") for cloud in CLOUD_HOSTS)
@@ -243,6 +276,8 @@ def _origin(url: str) -> str | None:
 
 def _failure_response(code: str, *, request_semantics: str) -> dict[str, Any]:
     """Expose only provider-neutral retry facts to the host orchestrator."""
+    if str(code).startswith("context_length_exceeded:"):
+        return _context_overflow_response(str(code))
     safe_code = str(code).split(":", 1)[0]
     if safe_code not in SAFE_ERROR_CODES:
         safe_code = "upstream_error"
@@ -265,6 +300,40 @@ def _failure_response(code: str, *, request_semantics: str) -> dict[str, Any]:
         "definitely_no_external_effect": definitely_no_effect,
         "external_effect_status": "failed" if definitely_no_effect else "timeout_unknown",
         "provider_error_code": safe_code,
+    }
+
+
+def _context_overflow_response(code: str) -> dict[str, Any]:
+    """The request does not fit the model's context window: say so, and do not retry.
+
+    The host's error vocabulary has no category for it, so ``error_code`` stays
+    ``upstream_error`` and ``provider_error_code`` names the cause. Retrying the same
+    prompt cannot succeed, so the failure is not retryable.
+    """
+    overflow: dict[str, int] = {}
+    try:
+        prompt_tokens, context_tokens = (int(part) for part in code.split(":")[1:3])
+        counts = f"The prompt is {prompt_tokens} tokens; the model's context is {context_tokens}. "
+        # Both counts as numbers, for a host that surfaces them.
+        overflow = {"prompt_tokens": prompt_tokens, "context_tokens": context_tokens}
+    except ValueError:
+        counts = ""
+    message = (
+        "Ollama refused the request because it does not fit the model's context window. "
+        f"{counts}Nothing was cut off silently. Raise the context length on the Ollama server "
+        "(OLLAMA_CONTEXT_LENGTH, or num_ctx in the model's Modelfile) or shorten the input."
+    )
+    return {
+        "ok": False,
+        "error_code": "upstream_error",
+        "error": message,
+        "errors": [{"code": "context_length_exceeded", "message": message}],
+        "failure_class": "provider",
+        "retryable": False,
+        "definitely_no_external_effect": True,
+        "external_effect_status": "failed",
+        "provider_error_code": "context_length_exceeded",
+        **({"context_overflow": overflow} if overflow else {}),
     }
 
 
@@ -642,6 +711,12 @@ def chat(request: dict[str, Any], *, structured: bool = False) -> dict[str, Any]
         "messages": _ollama_messages(payload.get("messages")),
         "stream": False,
     }
+    if not _is_cloud_host(urlsplit(base_url).hostname or ""):
+        # Without this a self-hosted Ollama silently drops the part of a prompt that does
+        # not fit the model's context window (4096 tokens by default) and still answers.
+        # With it, an oversized request fails with a 400 that names the sizes
+        # (``_context_overflow``). Not sent to ollama.com, whose handling is unverified.
+        body["truncate"] = False
     # Ollama has no tool_choice parameter: "none" withholds the tools and
     # "required" is enforced on the response.
     tool_choice = str(payload.get("tool_choice") or "auto").strip().lower()
